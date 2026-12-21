@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>ICEPICK WORLD</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -11,6 +12,20 @@
   <div id="hud">
     <span id="mode">MODE: TERMINAL</span>
     <span id="path"></span>
+  </div>
+
+  <!-- On-screen controls for mobile (shown on touch devices) -->
+  <div id="controls" class="hidden">
+    <div class="dpad">
+      <button class="btn" data-action="move" data-dir="forward">▲</button>
+      <div class="row">
+        <button class="btn" data-action="move" data-dir="left">◀</button>
+        <button class="btn" data-action="enter">⤒</button>
+        <button class="btn" data-action="move" data-dir="right">▶</button>
+      </div>
+      <button class="btn" data-action="move" data-dir="back">▼</button>
+    </div>
+    <div class="look-hint">drag to look · tap to enter</div>
   </div>
 
   <script type="module" src="main.js"></script>

@@ -1,3 +1,11 @@
+// Matches the snapshot delimiters:
+//   ----- FILE: ./path/to/file.js -----
+//   ----- END FILE: ./path/to/file.js -----
+// Content lines that merely *look* like delimiters are treated as content,
+// so a file whose body contains "----- FILE: ..." is parsed correctly.
+const START_RE = /^----- FILE:\s*(.+?)\s*-----$/;
+const END_RE = /^----- END FILE:/;
+
 export function parseIcepick(text) {
   const files = [];
   const lines = text.split("\n");
@@ -5,14 +13,14 @@ export function parseIcepick(text) {
   let current = null;
 
   for (let line of lines) {
-    if (line.startsWith("----- FILE:")) {
-      current = {
-        path: line.replace("----- FILE:", "").replace("-----", "").trim(),
-        content: []
-      };
-    } else if (line.startsWith("----- END FILE:")) {
-      files.push(current);
-      current = null;
+    const m = line.match(START_RE);
+    if (m) {
+      current = { path: m[1].trim(), content: [] };
+    } else if (END_RE.test(line)) {
+      if (current) {
+        files.push(current);
+        current = null;
+      }
     } else if (current) {
       current.content.push(line);
     }

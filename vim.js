@@ -49,6 +49,10 @@ export function handleVimInput(key, state) {
   if (key === "j") state.player.y += 0.3;
 }
 
+// Monotonic id so each spawned object can be reverted individually.
+let spawnId = 0;
+
+
 //
 // ===== COMMAND EXECUTION =====
 //
@@ -96,20 +100,23 @@ function paste(state) {
   if (!word) return;
 
   const line = Math.floor(state.player.y);
+  const id = ++spawnId;
 
   const change = {
     line,
     word,
+    id,
     apply(s) {
       s.spawned ||= [];
       s.spawned.push({
+        id,
         line,
         word,
         offset: Math.random() * 2
       });
     },
     revert(s) {
-      s.spawned = s.spawned.filter(o => o.line !== line);
+      s.spawned = s.spawned.filter(o => o.id !== id);
     }
   };
 

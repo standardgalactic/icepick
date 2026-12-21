@@ -34,3 +34,48 @@ body::after {
   );
   pointer-events: none;
 }
+
+/* Mobile controls */
+#controls {
+  position: fixed;
+  bottom: 20px;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  opacity: 0.85;
+}
+#controls.hidden { display: none; }
+#controls * { pointer-events: auto; }
+.dpad {
+  display: grid;
+  grid-template-columns: 50px 50px 50px;
+  grid-template-rows: 50px 50px 50px;
+  gap: 4px;
+  justify-content: center;
+}
+.dpad .row { grid-column: 1 / 4; display: flex; gap: 4px; justify-content: center; }
+.btn {
+  width: 50px; height: 50px;
+  background: rgba(0,255,136,0.12);
+  border: 1px solid rgba(0,255,136,0.45);
+  color: #00ff88;
+  font-family: monospace;
+  font-size: 20px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:active { background: rgba(0,255,136,0.35); }
+.look-hint {
+  color: rgba(0,255,136,0.5);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-align: center;
+  pointer-events: none;
+}

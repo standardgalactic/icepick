@@ -131,7 +131,7 @@ function castRayFile(player, angle, file, state) {
   return maxDist;
 }
 
-function isWallFile(x, y, file, state) {
+export function isWallFile(x, y, file, state) {
   // corridor bounds
   if (x < 0 || x > 20) return true;
 
