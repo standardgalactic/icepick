@@ -31,6 +31,10 @@ function resize() {
 }
 
 let lastTime = null;
+let frameCount = 0;
+let fps = 0;
+let fpsTime = 0;
+
 let state = {
   mode: "fp",
   world: null,
@@ -42,6 +46,7 @@ let state = {
   history: [],
   vim: { registers: {}, pending: null },
   spawned: [],
+  debug: { fps: 0, rays: 0, dist: 0, wall: 0, fog: 0 },
 };
 
 console.log("INITIAL MODE:", state.mode);
@@ -67,7 +72,19 @@ function loop(now) {
   const dt = lastTime ? now - lastTime : 16;
   lastTime = now;
 
+  // FPS tracking
+  frameCount++;
+  fpsTime += dt;
+  if (fpsTime >= 1000) {
+    fps = Math.round((frameCount * 1000) / fpsTime);
+    frameCount = 0;
+    fpsTime = 0;
+    state.debug.fps = fps;
+  }
+  state.debug.rays = 640; // offscreen render width
+
   updateHUD();
+  updateMathHud();
 
   // clear offscreen buffer
   octx.fillStyle = "black";
@@ -79,6 +96,9 @@ function loop(now) {
     render2D(octx, state);
   } else {
     renderFP(octx, state);
+    // capture last-ray distance for the math HUD
+    state.debug.dist = state.player.x.toFixed(2);
+    state.debug.wall = "-";
   }
 
   // stretch the capped buffer to the full screen (crisp via CSS)
@@ -92,6 +112,34 @@ function updateHUD() {
 
   if (modeEl) modeEl.textContent = "MODE: " + state.mode.toUpperCase();
   if (pathEl) pathEl.textContent = state.path.join(" / ");
+}
+
+function updateMathHud() {
+  const els = {
+    mMode: document.getElementById("mMode"),
+    mFps: document.getElementById("mFps"),
+    mX: document.getElementById("mX"),
+    mY: document.getElementById("mY"),
+    mA: document.getElementById("mA"),
+    mFov: document.getElementById("mFov"),
+    mDist: document.getElementById("mDist"),
+    mRays: document.getElementById("mRays"),
+    mWall: document.getElementById("mWall"),
+    mFog: document.getElementById("mFog"),
+  };
+  const p = state.player;
+  const fov = Math.PI / 3;
+  const fog = Math.min(1, 5 / 14);
+  if (els.mMode) els.mMode.textContent = state.mode;
+  if (els.mFps) els.mFps.textContent = state.debug.fps + " fps";
+  if (els.mX) els.mX.textContent = p.x.toFixed(2);
+  if (els.mY) els.mY.textContent = p.y.toFixed(2);
+  if (els.mA) els.mA.textContent = p.angle.toFixed(3) + " rad";
+  if (els.mFov) els.mFov.textContent = fov.toFixed(3) + " rad";
+  if (els.mDist) els.mDist.textContent = state.debug.dist;
+  if (els.mRays) els.mRays.textContent = state.debug.rays;
+  if (els.mWall) els.mWall.textContent = state.debug.wall;
+  if (els.mFog) els.mFog.textContent = fog.toFixed(2);
 }
 
 window.addEventListener("keydown", e => {

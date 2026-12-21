@@ -9,21 +9,37 @@
 <body>
   <canvas id="screen"></canvas>
 
+  <!-- animated CRT scan overlay -->
+  <div class="scan-overlay" aria-hidden="true"></div>
+
   <div id="hud">
     <span id="mode">MODE: TERMINAL</span>
     <span id="path"></span>
   </div>
 
+  <!-- math / spatial rendering HUD -->
+  <div class="math-hud" id="mathHud" aria-label="spatial math">
+    <div class="equation"><span class="label">mode</span><math><mi id="mMode">fp</mi></math></div>
+    <div class="equation"><span class="label">fps</span><math><mi id="mFps">--</mi></math></div>
+    <div class="equation"><span class="label">player</span><math>(<mi id="mX">x</mi><mo>,</mo><mi id="mY">y</mi>)</math></div>
+    <div class="equation"><span class="label">angle</span><math><mi id="mA">&#952;</mi></math></div>
+    <div class="equation"><span class="label">fov</span><math><mi id="mFov">&#966;</mi></math></div>
+    <div class="equation"><span class="label">dist</span><math><mi id="mDist">d</mi></math></div>
+    <div class="equation"><span class="label">rays</span><math><mi id="mRays">n</mi></math></div>
+    <div class="equation"><span class="label">wall height</span><math><mi id="mWall">h</mi></math></div>
+    <div class="equation"><span class="label">depth cue</span><math><mi id="mFog">&#956;</mi></math></div>
+  </div>
+
   <!-- On-screen controls for mobile (shown on touch devices) -->
   <div id="controls" class="hidden">
     <div class="dpad">
-      <button class="btn" data-action="move" data-dir="forward">▲</button>
+      <button class="btn" data-action="move" data-dir="forward">&#9650;</button>
       <div class="row">
-        <button class="btn" data-action="move" data-dir="left">◀</button>
-        <button class="btn" data-action="enter">⤒</button>
-        <button class="btn" data-action="move" data-dir="right">▶</button>
+        <button class="btn" data-action="move" data-dir="left">&#9664;</button>
+        <button class="btn" data-action="enter">&#9136;</button>
+        <button class="btn" data-action="move" data-dir="right">&#9654;</button>
       </div>
-      <button class="btn" data-action="move" data-dir="back">▼</button>
+      <button class="btn" data-action="move" data-dir="back">&#9660;</button>
     </div>
     <div class="look-hint">drag to look · tap to enter</div>
   </div>
