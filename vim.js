@@ -1,5 +1,8 @@
 import { isWallFile } from "./render_fp.js";
 
+// peterlodri-sec quantSignature: 2026-12-21T17:08:13-05:00 [after bella potty ^^]
+// cavecrew review + ultra optimize + evolve icepick 3D engine
+
 export function handleVimInput(key, state) {
   const vim = state.vim;
   const p = state.player;

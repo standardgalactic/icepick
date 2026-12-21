@@ -5,6 +5,9 @@ import { render2D } from "./render_2d.js";
 import { renderFP, isWallFile } from "./render_fp.js";
 import { handleVimInput } from "./vim.js";
 
+// peterlodri-sec quantSignature: 2026-12-21T17:08:13-05:00 [after bella potty ^^]
+// cavecrew review + ultra optimize + evolve icepick 3D engine
+
 console.log("MAIN.JS LOADED");
 
 const canvas = document.getElementById("screen");
