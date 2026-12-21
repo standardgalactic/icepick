@@ -24,10 +24,15 @@ window.addEventListener("resize", resize);
 function resize() {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
-  const w = Math.min(canvas.width, MAX_RENDER_W);
-  const h = Math.min(canvas.height, MAX_RENDER_H);
-  offscreen.width = w;
-  offscreen.height = h;
+  // single scale factor preserves the viewport's aspect ratio while capping
+  // render cost; avoids vertical/horizontal stretch on portrait phones
+  const scale = Math.min(
+    1,
+    canvas.width / MAX_RENDER_W,
+    canvas.height / MAX_RENDER_H
+  );
+  offscreen.width = Math.max(1, MAX_RENDER_W * scale);
+  offscreen.height = Math.max(1, MAX_RENDER_H * scale);
 }
 
 let lastTime = null;
@@ -46,7 +51,8 @@ let state = {
   history: [],
   vim: { registers: {}, pending: null },
   spawned: [],
-  debug: { fps: 0, rays: 0, dist: 0, wall: 0, fog: 0 },
+  debug: { fps: 0, rays: 0, dist: 0, wall: 0, fog: 0, dt: 16 },
+  fileEdits: new Map(),
 };
 
 console.log("INITIAL MODE:", state.mode);
@@ -82,6 +88,7 @@ function loop(now) {
     state.debug.fps = fps;
   }
   state.debug.rays = 640; // offscreen render width
+  state.debug.dt = dt; // expose to input handler (loop-local otherwise)
 
   updateHUD();
   updateMathHud();
@@ -166,7 +173,7 @@ window.addEventListener("keydown", e => {
   }
 
   if (state.mode === "fp") {
-    const scale = dt / 16; // delta-normalised (60 fps baseline)
+    const scale = state.debug.dt / 16; // delta-normalised (60 fps baseline)
     const move = 0.25 * scale;
     const turn = 0.1 * scale;
 
@@ -207,20 +214,24 @@ window.addEventListener("mousemove", e => {
 });
 
 // ---------- touch input (mobile) ----------
+// touchStart holds the ORIGINAL coordinates (never mutated) so touchend
+// measures the full gesture, not just the segment since the last touchmove.
 let touchStart = null;
+let lastTouch = null; // mutated on touchmove for incremental look delta
 
 function onTouchStart(e) {
   const t = e.touches[0];
   touchStart = { x: t.clientX, y: t.clientY, time: Date.now() };
+  lastTouch = { x: t.clientX, y: t.clientY };
 }
 function onTouchMove(e) {
   if (!touchStart) return;
   e.preventDefault();
   const t = e.touches[0];
-  const dx = t.clientX - touchStart.x;
+  const dx = t.clientX - lastTouch.x;
   state.player.angle += dx * 0.004;
-  touchStart.x = t.clientX;
-  touchStart.y = t.clientY;
+  lastTouch.x = t.clientX;
+  lastTouch.y = t.clientY;
 }
 function onTouchEnd(e) {
   if (!touchStart) return;
@@ -228,11 +239,12 @@ function onTouchEnd(e) {
   const elapsed = Date.now() - touchStart.time;
   const dx = Math.abs(t.clientX - touchStart.x);
   const dy = Math.abs(t.clientY - touchStart.y);
-  // a quick tap = enter / interact
+  // a quick tap = enter / interact (measured from initial coordinates)
   if (elapsed < 300 && dx < 25 && dy < 25 && state.mode === "fp") {
     tryEnterObject();
   }
   touchStart = null;
+  lastTouch = null;
 }
 
 canvas.addEventListener("touchstart", onTouchStart, { passive: false });
@@ -338,9 +350,18 @@ function enterFile(file) {
   console.log("ENTER FILE:", file.name);
 
   state.insideFile = file;
-  state.geometry.removedLines.clear();
   state.spawned = [];
   state.history = []; // edits are per-file; don't leak undo across files
+
+  // restore this file's prior edits (removed lines + pasted words) so
+  // edits survive navigation between files (round-trip editing)
+  const edits = state.fileEdits.get(file);
+  if (edits) {
+    state.geometry.removedLines = new Set(edits.removedLines);
+    state.spawned = edits.spawned.map(o => ({ ...o }));
+  } else {
+    state.geometry.removedLines.clear();
+  }
 
   state.currentNode = {
     children: {},
@@ -356,6 +377,14 @@ function enterFile(file) {
 
 function exitFile() {
   if (state.path.length === 0) return;
+
+  // persist this file's edits before leaving, so they survive re-entry
+  if (state.insideFile) {
+    state.fileEdits.set(state.insideFile, {
+      removedLines: new Set(state.geometry.removedLines),
+      spawned: state.spawned.map(o => ({ ...o }))
+    });
+  }
 
   state.path.pop();
 
@@ -380,11 +409,12 @@ function resetPlayer() {
 }
 
 // ---------- round-trip editing ----------
-// Collect every file node in the world tree (depth-first).
-function collectFiles(node, out = []) {
-  for (const file of node.files) out.push({ node, file });
+// Collect every file node in the world tree (depth-first), tracking each
+// file's relative path so the export preserves directory structure.
+function collectFiles(node, prefix = "", out = []) {
+  for (const file of node.files) out.push({ node, file, relPath: prefix + file.name });
   for (const name in node.children) {
-    collectFiles(node.children[name], out);
+    collectFiles(node.children[name], prefix + name + "/", out);
   }
   return out;
 }
@@ -418,9 +448,9 @@ function buildSnapshotText() {
   lines.push("");
   lines.push("===== FILE CONTENTS =====");
 
-  for (const { node, file } of collectFiles(state.world)) {
+  for (const { node, file, relPath } of collectFiles(state.world)) {
     lines.push("");
-    lines.push("----- FILE: " + file.name + " -----");
+    lines.push("----- FILE: " + relPath + " -----");
 
     const content = file.content || [];
     const removed = state.insideFile === file ? state.geometry.removedLines : new Set();
@@ -434,7 +464,7 @@ function buildSnapshotText() {
       if (words.length) line = line + " " + words.join(" ");
       lines.push(line);
     }
-    lines.push("----- END FILE: " + file.name + " -----");
+    lines.push("----- END FILE: " + relPath + " -----");
   }
 
   lines.push("");
