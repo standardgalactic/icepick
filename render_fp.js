@@ -1,10 +1,39 @@
-// render_fp.js — first-person raycaster
+// render_fp.js — first-person raycaster (ultra-optimized)
 //
 // DDA (Digital Differential Analyzer) raycasting: steps cell-to-cell instead
-// of fixed-step marching, cutting per-ray iterations by ~20x inside files and
-// culling empty space outside files. Wall-side detection enables per-side
-// shading; distance fog gives depth cueing; spawned words render as billboard
-// sprites.
+// of fixed-step marching. Wall-side detection enables per-side shading;
+// distance fog gives depth cueing; spawned words render as billboard sprites.
+// Per-row corridor geometry is precomputed; the outside-world spatial grid is
+// cached and invalidated only when the node changes.
+
+// ---- precomputed constants -------------------------------------------------
+const FOV = Math.PI / 3;
+const TAN_HALF_FOV = Math.tan(FOV / 2);
+const INV_TAN_HALF_FOV = 1 / TAN_HALF_FOV;
+
+// ---- corridor geometry cache (per file) -----------------------------------
+// Maps file object -> { indent: Float32Array, maxWidth: Float32Array }
+const corridorCache = new WeakMap();
+
+function getCorridors(file) {
+  let c = corridorCache.get(file);
+  if (!c) {
+    const n = file.content.length;
+    const indent = new Float32Array(n);
+    const maxWidth = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const line = file.content[i] || "";
+      const m = line.match(/^\s*/);
+      indent[i] = (m ? m[0].length : 0) * 0.1;
+      maxWidth[i] = 5 + line.length * 0.05;
+    }
+    c = { indent, maxWidth };
+    corridorCache.set(file, c);
+  }
+  return c;
+}
+
+// ---- main render -----------------------------------------------------------
 
 export function renderFP(ctx, state) {
   const { currentNode, player, insideFile, geometry, spawned } = state;
@@ -15,42 +44,45 @@ export function renderFP(ctx, state) {
   ctx.fillStyle = "black";
   ctx.fillRect(0, 0, W, H);
 
-  const fov = Math.PI / 3;
-  const rays = W; // one ray per offscreen column
   const maxDist = insideFile ? 30 : 20;
   const removed = geometry.removedLines;
 
   // ceiling / floor gradient bands
   ctx.fillStyle = "rgb(10,12,14)";
-  ctx.fillRect(0, 0, W, H / 2);
+  ctx.fillRect(0, 0, W, H >> 1);
   ctx.fillStyle = "rgb(20,24,28)";
-  ctx.fillRect(0, H / 2, W, H / 2);
+  ctx.fillRect(0, H >> 1, W, H - (H >> 1));
 
   // precompute player basis
   const cosA = Math.cos(player.angle);
   const sinA = Math.sin(player.angle);
 
-  // spatial grid for outside world (lazy, rebuilt when node changes)
+  // spatial grid for outside world (cached, invalidated on node change)
   let grid = null;
-  if (!insideFile) grid = buildSpatialGrid(currentNode);
+  if (!insideFile) {
+    if (state._fpGridNode !== currentNode) {
+      state._fpGrid = buildSpatialGrid(currentNode);
+      state._fpGridNode = currentNode;
+    }
+    grid = state._fpGrid;
+  }
 
-  // per-column wall data (for sprite z-sorting later)
-  const walls = new Array(rays);
+  // per-column wall data (for sprite z-buffer)
+  const walls = state._fpWalls || new Array(W);
+  state._fpWalls = walls;
 
-  // track nearest wall hit for the math HUD
   let nearest = maxDist;
 
-  for (let x = 0; x < rays; x++) {
-    const rayAngle =
-      player.angle - fov / 2 + (x / rays) * fov;
+  for (let x = 0; x < W; x++) {
+    const rayAngle = player.angle - FOV / 2 + (x / W) * FOV;
     const dirX = Math.cos(rayAngle);
     const dirY = Math.sin(rayAngle);
 
     let hit;
     if (insideFile) {
-      hit = castRayFileDDA(player, rayAngle, dirX, dirY, insideFile, state, maxDist);
+      hit = castRayFileDDA(player, dirX, dirY, insideFile, state, maxDist);
     } else {
-      hit = castRayWorldDDA(player, rayAngle, dirX, dirY, grid, maxDist);
+      hit = castRayWorldDDA(player, dirX, dirY, grid, maxDist);
     }
 
     // fisheye correction -> perpendicular distance
@@ -62,11 +94,11 @@ export function renderFP(ctx, state) {
 
     // wall height
     const wallHeight = Math.min(H, H / perpDist);
-    const top = (H - wallHeight) / 2;
+    const top = (H - wallHeight) >> 1;
 
-    // === shading: side + distance ===
-    let sideShade = hit.side === 0 ? 1 : 0.65; // vertical walls brighter
-    let shade = Math.max(0, 255 - perpDist * 45) * sideShade;
+    // shading: side + distance
+    const sideShade = hit.side === 0 ? 1 : 0.65;
+    const shade = Math.max(0, 255 - perpDist * 45) * sideShade;
 
     // distance fog toward background
     const fog = Math.min(1, perpDist / 14);
@@ -81,24 +113,22 @@ export function renderFP(ctx, state) {
   // expose nearest wall distance to the math HUD
   state.debug.dist = nearest.toFixed(2);
 
-  // === sprites: spawned words as billboards ===
-  drawSprites(ctx, state, walls, player, cosA, sinA, fov, rays);
+  // sprites: spawned words as billboards
+  drawSprites(ctx, state, walls, player, cosA, sinA, W, H);
 
-  // === overlay text geometry if inside file ===
+  // overlay text geometry if inside file
   if (insideFile) {
     drawFileText(ctx, state);
   }
 }
 
-// ---------------------------------------------------------------------------
-// SPATIAL GRID (outside world)
-// ---------------------------------------------------------------------------
+// ---- spatial grid (outside world) ------------------------------------------
 
 function buildSpatialGrid(node) {
   const cellSize = 1;
-  const grid = new Map(); // "cx,cy" -> [{px,py,r}]
+  const grid = new Map();
   const add = (px, py, r) => {
-    const key = Math.floor(px / cellSize) + "," + Math.floor(py / cellSize);
+    const key = (Math.floor(px / cellSize) << 16) | (Math.floor(py / cellSize) & 0xffff);
     let arr = grid.get(key);
     if (!arr) { arr = []; grid.set(key, arr); }
     arr.push({ px, py, r });
@@ -116,24 +146,24 @@ function buildSpatialGrid(node) {
 }
 
 function cellEntities(grid, cx, cy, out) {
-  const key = cx + "," + cy;
+  const key = (cx << 16) | (cy & 0xffff);
   const arr = grid.get(key);
   if (arr) for (const e of arr) out.push(e);
-  // also check neighbours so a radius-0.4 pillar straddling cells is found
-  for (const dk of ["-1,0","1,0","0,-1","0,1","-1,-1","-1,1","1,-1","1,1"]) {
-    const [dx, dy] = dk.split(",").map(Number);
-    const a = grid.get((cx + dx) + "," + (cy + dy));
-    if (a) for (const e of a) out.push(e);
+  const s = cellEntities;
+  // neighbours so radius-0.4 pillar straddling cells is found
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const a = grid.get(((cx + dx) << 16) | ((cy + dy) & 0xffff));
+      if (a) for (const e of a) out.push(e);
+    }
   }
 }
 
-// ---------------------------------------------------------------------------
-// WORLD RAYCAST (outside file) — DDA through spatial grid
-// ---------------------------------------------------------------------------
+// ---- world raycast (outside file) — DDA through spatial grid ---------------
 
-export function castRayWorldDDA(player, angle, dirX, dirY, grid, maxDist) {
-  let mapX = Math.floor(player.x);
-  let mapY = Math.floor(player.y);
+export function castRayWorldDDA(player, dirX, dirY, grid, maxDist) {
+  let mapX = player.x | 0;
+  let mapY = player.y | 0;
 
   const deltaDistX = Math.abs(1 / dirX);
   const deltaDistY = Math.abs(1 / dirY);
@@ -165,59 +195,66 @@ export function castRayWorldDDA(player, angle, dirX, dirY, grid, maxDist) {
     }
     if (perpDist > maxDist) break;
 
-    // bounds
     if (mapX < 0 || mapX > 10 || mapY < 0 || mapY > 10) { hit = true; break; }
 
     buf.length = 0;
     cellEntities(grid, mapX, mapY, buf);
     const rx = player.x + dirX * perpDist;
     const ry = player.y + dirY * perpDist;
-    for (const e of buf) {
-      if (Math.hypot(rx - e.px, ry - e.py) < e.r) { hit = true; break; }
+    for (let e = 0; e < buf.length; e++) {
+      const ent = buf[e];
+      const dx = rx - ent.px;
+      const dy = ry - ent.py;
+      if (dx * dx + dy * dy < ent.r * ent.r) { hit = true; break; }
     }
   }
 
   return { dist: hit ? perpDist : maxDist, side };
 }
 
-// ---------------------------------------------------------------------------
-// FILE RAYCAST (inside file) — row-by-row DDA through corridor geometry
-//
-// Each row i is a horizontal strip y in [i, i+1] with a walkable corridor
-// x in [indent(i), maxWidth(i)]. Rows outside the file are solid walls.
-// Removed lines are open space.
-// ---------------------------------------------------------------------------
+// ---- file raycast (inside file) — row-by-row DDA through corridor ----------
 
-export function castRayFileDDA(player, angle, dirX, dirY, file, state, maxDist) {
+export function castRayFileDDA(player, dirX, dirY, file, state, maxDist) {
   const removed = state.geometry.removedLines;
   const content = file.content;
+  const { indent, maxWidth } = getCorridors(file);
+  const n = content.length;
 
   let dist = 0;
-  let row = Math.floor(player.y);
+  let row = player.y | 0;
 
   const stepY = dirY > 0 ? 1 : dirY < 0 ? -1 : 0;
   let tMaxY;
-  if (stepY > 0) tMaxY = (Math.floor(player.y) + 1 - player.y) / dirY;
-  else if (stepY < 0) tMaxY = (player.y - Math.floor(player.y)) / (-dirY);
+  if (stepY > 0) tMaxY = ((row + 1) - player.y) / dirY;
+  else if (stepY < 0) tMaxY = (player.y - row) / (-dirY);
   else tMaxY = Infinity;
   const tDeltaY = stepY === 0 ? Infinity : 1 / Math.abs(dirY);
 
-  let hit = false;
   let hitDist = maxDist;
   let side = 1;
   let steps = 0;
 
-  while (!hit && steps++ < 400 && dist < maxDist) {
+  while (steps++ < 400 && dist < maxDist) {
     if (tMaxY === Infinity) {
-      // horizontal ray: check current row corridor only
-      if (row >= 0 && row < content.length && !removed.has(row)) {
-        const line = content[row] || "";
-        const indent = (line.match(/^\s*/) || [""])[0].length * 0.1;
-        const maxWidth = 5 + line.length * 0.05;
-        const x = player.x + dirX * dist;
-        if (x < indent || x > maxWidth) { hit = true; hitDist = dist; side = 0; }
+      // horizontal ray: march along current row corridor
+      if (row >= 0 && row < n && !removed.has(row)) {
+        const il = indent[row];
+        const mw = maxWidth[row];
+        // already outside the corridor -> immediate hit
+        if (player.x < il || player.x > mw) { hitDist = 0; side = 0; break; }
+        if (dirX > 0) {
+          hitDist = mw - player.x;
+          if (hitDist > 0 && hitDist < maxDist) { side = 0; }
+          else hitDist = maxDist;
+        } else if (dirX < 0) {
+          hitDist = player.x - il;
+          if (hitDist > 0 && hitDist < maxDist) { side = 0; }
+          else hitDist = maxDist;
+        } else {
+          hitDist = maxDist;
+        }
       } else {
-        hit = true; hitDist = dist; side = 1;
+        hitDist = 0;
       }
       break;
     }
@@ -229,36 +266,34 @@ export function castRayFileDDA(player, angle, dirX, dirY, file, state, maxDist) 
     const nextX = player.x + dirX * nextDist;
 
     // horizontal wall: leaving the file vertically
-    if (nextRow < 0 || nextRow >= content.length) {
-      hit = true; hitDist = nextDist; side = 1;
+    if (nextRow < 0 || nextRow >= n) {
+      hitDist = nextDist; side = 1;
       break;
     }
 
     // vertical wall: ray leaves this row's corridor
     if (!removed.has(row)) {
-      const line = content[row] || "";
-      const indent = (line.match(/^\s*/) || [""])[0].length * 0.1;
-      const maxWidth = 5 + line.length * 0.05;
+      const il = indent[row];
+      const mw = maxWidth[row];
       const curX = player.x + dirX * dist;
-      if (nextX < indent || nextX > maxWidth || curX < indent || curX > maxWidth) {
+      if (nextX < il || nextX > mw || curX < il || curX > mw) {
         let targetX;
-        if (nextX < indent) targetX = indent;
-        else if (nextX > maxWidth) targetX = maxWidth;
+        if (nextX < il) targetX = il;
+        else if (nextX > mw) targetX = mw;
         else targetX = curX;
         const frac = (targetX - curX) / (nextX - curX);
         hitDist = dist + frac * tMaxY;
-        hit = true; side = 0;
+        side = 0;
         break;
       }
     }
 
     // next row rejects us at its entry point
     if (!removed.has(nextRow)) {
-      const line = content[nextRow] || "";
-      const indent = (line.match(/^\s*/) || [""])[0].length * 0.1;
-      const maxWidth = 5 + line.length * 0.05;
-      if (nextX < indent || nextX > maxWidth) {
-        hit = true; hitDist = nextDist; side = 1;
+      const il = indent[nextRow];
+      const mw = maxWidth[nextRow];
+      if (nextX < il || nextX > mw) {
+        hitDist = nextDist; side = 1;
         break;
       }
     }
@@ -272,145 +307,104 @@ export function castRayFileDDA(player, angle, dirX, dirY, file, state, maxDist) 
 }
 
 export function isWallFile(x, y, file, state) {
-  // corridor bounds
   if (x < 0 || x > 20) return true;
-
-  const lineIndex = Math.floor(y);
-
-  // ===== DELETION EFFECT =====
-  if (state.geometry.removedLines.has(lineIndex)) {
-    return false; // deleted = open space
-  }
-
-  if (lineIndex < 0 || lineIndex >= file.content.length) {
-    return true;
-  }
-
-  const line = file.content[lineIndex] || "";
-
-  const indent = (line.match(/^\s*/) || [""])[0].length * 0.1;
-
-  if (x < indent) return true;
-
-  const maxWidth = 5 + line.length * 0.05;
-
-  if (x > maxWidth) return true;
-
+  const lineIndex = y | 0;
+  if (state.geometry.removedLines.has(lineIndex)) return false;
+  const content = file.content;
+  if (lineIndex < 0 || lineIndex >= content.length) return true;
+  const { indent, maxWidth } = getCorridors(file);
+  if (x < indent[lineIndex]) return true;
+  if (x > maxWidth[lineIndex]) return true;
   return false;
 }
 
-// ---------------------------------------------------------------------------
-// SPRITES — spawned words rendered as billboards
-// ---------------------------------------------------------------------------
+// ---- sprites — spawned words as billboards ---------------------------------
 
-function drawSprites(ctx, state, walls, player, cosA, sinA, fov, rays) {
+function drawSprites(ctx, state, walls, player, cosA, sinA, W, H) {
   const { insideFile, spawned } = state;
   if (!insideFile || !spawned.length) return;
 
-  const W = ctx.canvas.width;
-  const H = ctx.canvas.height;
-  const invDet = 1 / (cosA * 0 - (-sinA) * 0); // not used; keep simple
+  const tanHalf = TAN_HALF_FOV;
 
-  const sprites = spawned.map(s => ({
-    x: s.offset,
-    y: s.line,
-    word: s.word
-  }));
-
-  // sort by distance back-to-front (painter's algorithm)
-  sprites.sort((a, b) => {
-    const da = Math.hypot(a.x - player.x, a.y - player.y);
-    const db = Math.hypot(b.x - player.x, b.y - player.y);
-    return db - da;
-  });
+  // build + sort back-to-front (painter's algorithm), reuse array
+  const sprites = state._fpSprites || [];
+  sprites.length = 0;
+  for (let s = 0; s < spawned.length; s++) {
+    const o = spawned[s];
+    sprites.push({ x: o.offset, y: o.line, word: o.word, d: 0 });
+  }
+  for (let s = 0; s < sprites.length; s++) {
+    const sp = sprites[s];
+    const dx = sp.x - player.x;
+    const dy = sp.y - player.y;
+    sp.d = dx * dx + dy * dy;
+  }
+  sprites.sort((a, b) => b.d - a.d);
 
   ctx.font = "bold 14px monospace";
   ctx.textBaseline = "middle";
 
-  for (const sp of sprites) {
+  for (let s = 0; s < sprites.length; s++) {
+    const sp = sprites[s];
     const dx = sp.x - player.x;
     const dy = sp.y - player.y;
 
-    // transform to camera space (inverse rotation by player angle)
-    // cameraX =  cosA*dx + sinA*dy   (right)
-    // cameraY = -sinA*dx + cosA*dy   (forward)
+    // camera space (inverse rotation by player angle)
     const cameraX = cosA * dx + sinA * dy;
     const cameraY = -sinA * dx + cosA * dy;
 
-    if (cameraY <= 0.2) continue; // behind player
+    if (cameraY <= 0.2) continue;
 
-    const screenX = (W / 2) * (1 + cameraX / cameraY / Math.tan(fov / 2));
+    const screenX = (W / 2) * (1 + cameraX / cameraY * INV_TAN_HALF_FOV);
     const scale = H / cameraY;
     const height = Math.max(16, scale * 0.9);
     const width = height * 0.6;
 
-    // hide if behind a wall (z-buffer check per column)
-    const col = ((screenX / W) * rays) | 0;
-    if (col < 0 || col >= rays) continue;
-    if (walls[col].dist < cameraY * 0.95) continue;
+    // z-buffer: hide behind walls (compare perpDist consistently)
+    const col = ((screenX / W) * W) | 0;
+    if (col < 0 || col >= W) continue;
+    if (walls[col].dist < cameraY * 0.9) continue;
 
     const alpha = Math.max(0, 1 - cameraY / 16);
-    const top = (H - height) / 2;
+    const top = (H - height) >> 1;
 
     ctx.fillStyle = `rgba(255,255,255,${alpha})`;
     ctx.fillText(sp.word, screenX - width / 2, top + height / 2);
   }
+  state._fpSprites = sprites;
 }
 
-// ---------------------------------------------------------------------------
-// TEXT RENDERING
-// ---------------------------------------------------------------------------
+// ---- text rendering --------------------------------------------------------
 
 function drawFileText(ctx, state) {
   const { player, insideFile } = state;
+  const removed = state.geometry.removedLines;
 
   ctx.font = "14px monospace";
 
+  const cx = 2 - player.x;
   for (let i = 0; i < insideFile.content.length; i++) {
-    if (state.geometry.removedLines.has(i)) continue;
+    if (removed.has(i)) continue;
 
     const line = insideFile.content[i];
-
-    const dx = 2 - player.x;
     const dy = i - player.y;
-
-    const dist = Math.sqrt(dx * dx + dy * dy);
+    const d2 = cx * cx + dy * dy;
+    const dist = Math.sqrt(d2);
 
     if (dist < 0.5 || dist > 20) continue;
 
     const scale = 200 / dist;
-
-    const screenX =
-      ctx.canvas.width / 2 +
-      (dx / dist) * scale * 2;
-
-    const screenY =
-      ctx.canvas.height / 2 -
-      (dy / dist) * scale * 0.5;
+    const screenX = ctx.canvas.width / 2 + (cx / dist) * scale * 2;
+    const screenY = ctx.canvas.height / 2 - (dy / dist) * scale * 0.5;
 
     const alpha = Math.max(0, 1 - dist / 20);
-
-    let r = 0;
-    let g = 255;
-    let b = 120;
-
-    if (dist > 5 && dist < 10) {
-      r = 180;
-      g = 200;
-      b = 60;
-    }
-
-    if (dist > 12) {
-      r = 200;
-      g = 50;
-      b = 50;
-    }
+    let r = 0, g = 255, b = 120;
+    if (dist > 5 && dist < 10) { r = 180; g = 200; b = 60; }
+    if (dist > 12) { r = 200; g = 50; b = 50; }
 
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.globalAlpha = alpha;
-
     ctx.fillText(line.slice(0, 120), screenX, screenY);
   }
-
   ctx.globalAlpha = 1;
 }

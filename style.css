@@ -26,6 +26,8 @@
 html {
   scrollbar-gutter: stable;
   touch-action: manipulation;
+  container-type: inline-size;
+  container-name: icepick-viewport;
 }
 
 body {

@@ -1,5 +1,10 @@
+import { isWallFile } from "./render_fp.js";
+
 export function handleVimInput(key, state) {
   const vim = state.vim;
+  const p = state.player;
+  const scale = (state.debug && state.debug.dt ? state.debug.dt / 16 : 1);
+  const move = 0.3 * scale;
 
   // ===== repeat =====
   if (key === ".") {
@@ -42,11 +47,32 @@ export function handleVimInput(key, state) {
     return;
   }
 
-  // ===== movement inside file =====
-  if (key === "h") state.player.x -= 0.3;
-  if (key === "l") state.player.x += 0.3;
-  if (key === "k") state.player.y -= 0.3;
-  if (key === "j") state.player.y += 0.3;
+  // ===== visual mode toggle =====
+  if (key === "v") {
+    vim.visual = !vim.visual;
+    return;
+  }
+
+  // ===== write / export snapshot (:w equivalent) =====
+  if (key === ":" && vim.onExport) {
+    vim.onExport();
+    return;
+  }
+
+  // ===== movement inside file (wall-aware) =====
+  const inside = state.insideFile;
+  if (inside) {
+    const removed = state.geometry.removedLines;
+    const tryStep = (nx, ny) => {
+      if (isWallFile(nx, ny, inside, state)) return;
+      p.x = nx; p.y = ny;
+    };
+    if (key === "h") tryStep(p.x - move, p.y);
+    if (key === "l") tryStep(p.x + move, p.y);
+    if (key === "k") tryStep(p.x, p.y - move);
+    if (key === "j") tryStep(p.x, p.y + move);
+    return;
+  }
 }
 
 // Monotonic id so each spawned object can be reverted individually.

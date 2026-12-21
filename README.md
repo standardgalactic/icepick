@@ -148,5 +148,28 @@ The intended continuation is levels that encode their own solution as spatial te
 
 ## Status
 
-Active development. The 2D game is [playable](https://standardgalactic.github.io/icepick/icepick-2d-v5.html). The 3D engine navigates but is [early](https://standardgalactic.github.io/icepick/) — FP rendering, mode switching, and vim operators work; mobile input and live round-trip editing are not yet implemented.
+Active development. The 2D game is [playable](https://standardgalactic.github.io/icepick/icepick-2d-v5.html). The 3D engine navigates and is rapidly maturing — FP rendering (DDA raycaster, wall shading, fog, sprite billboards), mode switching (Tab / 1-2-3), vim operators (`dd`, `yw`, `p`, `u`, `.`), mobile input (viewport, touch drag/tap, on-screen D-pad), and live round-trip editing (Ctrl/Cmd+S export, `:w` in-file) are implemented.
+
+### 3D engine controls
+
+| Key | Action |
+|-----|--------|
+| `w a s d` | move / turn (FP mode) |
+| `h j k l` | move inside a file (wall-aware) |
+| `Tab` | cycle FP → 2D → Terminal |
+| `1 2 3` | jump to FP / 2D / Terminal |
+| `Enter` | enter object / file |
+| `Backspace` | exit file |
+| `dd` | demolish current line (open space) |
+| `yw` | yank first word into register |
+| `p` | paste yanked word as sprite |
+| `u` | undo last edit |
+| `.` | repeat last command |
+| `v` | toggle visual mode |
+| `:w` | export edited snapshot (`icepick_edited_snapshot.txt`) |
+| `Ctrl/Cmd + S` | export edited snapshot |
+| click | pointer lock (mouselook) |
+| drag / tap | mobile look / enter |
+
+Render resolution adapts to frame rate; a minimap + path ghost trail overlay in FP mode shows position and recent movement.
 
