@@ -1,36 +1,259 @@
+:root {
+  /* OKLCH perceptual color space — latest CSS color standard */
+  --fg: oklch(0.86 0.015 160);
+  --fg-dim: oklch(0.55 0.01 160);
+  --bg: oklch(0.015 0 0);
+  --panel: oklch(0.04 0 0 / 0.72);
+  --accent: oklch(0.72 0.19 158);
+  --accent-dim: color-mix(in oklch, var(--accent), black 45%);
+  --accent-glow: color-mix(in oklch, var(--accent), white 35%);
+  --border: oklch(0.4 0.1 160 / 0.45);
+  --shadow: oklch(0 0 0 / 0.6);
+  --font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --gutter: 1rem;
+  --render-w: 640px;
+  --render-h: 360px;
+}
+
+/* peterlodri-sec quantSignature: 2026-12-21T17:08:13-05:00 [after bella potty ^^] */
+/* cavecrew review + ultra optimize + evolve icepick 3D engine */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scrollbar-gutter: stable;
+  touch-action: manipulation;
+  container-type: inline-size;
+  container-name: icepick-viewport;
+}
+
 body {
   margin: 0;
-  background: black;
-  color: #00ff88;
-  font-family: monospace;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: clamp(0.8rem, 1.4vw, 1rem);
+  line-height: 1.4;
   overflow: hidden;
+  text-wrap: pretty;
+  contain: paint layout style;
 }
 
 #screen {
   width: 100vw;
   height: 100vh;
   display: block;
+  background: var(--bg);
+  image-rendering: crisp-edges;
 }
 
+/* ── HUD (fixed info panel) ── */
 #hud {
   position: fixed;
-  top: 10px;
-  left: 10px;
-  color: #00ff88;
-  text-shadow: 0 0 5px #00ff88;
+  top: var(--gutter);
+  left: var(--gutter);
+  z-index: 10;
+  color: var(--fg);
+  text-shadow: 0 0 7px var(--accent-glow);
+  font-size: clamp(0.72rem, 0.9vw, 0.88rem);
+  backdrop-filter: blur(6px) saturate(1.2);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.45rem 0.7rem;
+  pointer-events: none;
+  user-select: none;
+  box-shadow: 0 8px 24px var(--shadow);
 }
 
-/* scanlines */
+#hud b {
+  color: var(--accent);
+  margin-left: 0.35rem;
+}
+
+/* ── Math / spatial HUD (right side) ── */
+.math-hud {
+  position: fixed;
+  top: var(--gutter);
+  right: var(--gutter);
+  z-index: 10;
+  text-align: right;
+  font-size: clamp(0.68rem, 0.85vw, 0.8rem);
+  color: var(--fg-dim);
+  backdrop-filter: blur(6px) saturate(1.2);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.45rem 0.7rem;
+  pointer-events: none;
+  user-select: none;
+  max-width: min(340px, 85vw);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+.equation {
+  display: block;
+  margin: 0.32rem 0;
+  font-family: var(--font);
+  color: color-mix(in oklch, var(--accent), white 18%);
+  line-height: 1.35;
+}
+
+.equation .label {
+  display: inline-block;
+  width: 118px;
+  text-align: left;
+  color: var(--fg-dim);
+  font-size: 0.72em;
+  margin-right: 0.45rem;
+  vertical-align: middle;
+}
+
+.equation math {
+  font-size: 0.82em;
+  vertical-align: middle;
+}
+
+/* ── scanlines (animated via CSS) ── */
 body::after {
   content: "";
   position: fixed;
   inset: 0;
   background: repeating-linear-gradient(
     to bottom,
-    rgba(0,255,100,0.05),
-    rgba(0,255,100,0.05) 2px,
+    color-mix(in oklch, var(--accent), black 94%),
+    color-mix(in oklch, var(--accent), black 94%) 2px,
     transparent 2px,
     transparent 4px
   );
   pointer-events: none;
+  z-index: 22;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::after { display: none; }
+}
+
+/* ── additional CRT flicker scan overlay (animated) ── */
+.scan-overlay {
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in oklch, var(--accent), black 97%) 50%,
+    transparent 100%
+  );
+  background-size: 100% 4px;
+  pointer-events: none;
+  z-index: 22;
+  opacity: 0.35;
+  mix-blend-mode: overlay;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scan-overlay {
+    animation: scan 1.2s linear infinite;
+  }
+}
+
+@keyframes scan {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(100vh); }
+}
+
+/* ── Mobile controls ── */
+#controls {
+  position: fixed;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  opacity: 0.9;
+  z-index: 15;
+  contain: paint layout size;
+}
+#controls.hidden { display: none !important; }
+#controls * { pointer-events: auto; }
+
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 52px);
+  grid-template-rows: repeat(3, 52px);
+  gap: 6px;
+  justify-content: center;
+}
+.dpad .row {
+  grid-column: 1 / 4;
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.btn {
+  width: 52px;
+  height: 52px;
+  background: color-mix(in oklch, var(--accent), black 80%);
+  border: 1px solid color-mix(in oklch, var(--accent), white 30%);
+  color: var(--accent);
+  font-family: var(--font);
+  font-size: clamp(15px, 2.8vw, 20px);
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.06s ease, background 0.12s;
+  box-shadow: 0 4px 10px var(--shadow);
+}
+.btn:active {
+  transform: scale(0.9);
+  background: color-mix(in oklch, var(--accent), white 20%);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.look-hint {
+  color: color-mix(in oklch, var(--accent), white 35%);
+  font-size: 0.7rem;
+  letter-spacing: 0.2em;
+  text-align: center;
+  pointer-events: none;
+  text-transform: uppercase;
+}
+
+/* ── container-query responsive tweaks ── */
+@container (max-width: 640px) {
+  #hud,
+  .math-hud {
+    font-size: 0.7rem;
+    padding: 0.3rem 0.5rem;
+    max-width: none;
+  }
+  .equation .label { width: 96px; }
+}
+
+/* ── reduced motion ── */
+@media (prefers-reduced-motion: reduce) {
+  .scan-overlay { display: none; }
+  .btn { transition: none; }
+}
+
+/* ── accent color for any form controls ── */
+:where(button, input, select) {
+  accent-color: var(--accent);
 }
